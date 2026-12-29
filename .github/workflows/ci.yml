@@ -29,6 +29,7 @@ jobs:
   install:
     needs: test
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -53,7 +54,7 @@ jobs:
         run: |
           Start-Process python -ArgumentList '-m','http.server','8099','--bind','127.0.0.1','--directory','dist'
           Start-Sleep 5
-          Get-Content -Raw dist/install.ps1 | Invoke-Expression
+          try { Get-Content -Raw dist/install.ps1 | Invoke-Expression } catch { Write-Host "::error::$_"; exit 1 }
           & "$env:LOCALAPPDATA\codable\codable.exe" version
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem dist/codable_windows_* | ForEach-Object { Add-Content $_ 'x' }

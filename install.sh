@@ -48,7 +48,7 @@ main() {
   get "$base/$file" "$tmp/codable" || fail "téléchargement impossible : $base/$file"
   get "$base/checksums.txt" "$tmp/checksums.txt" || fail "téléchargement impossible : $base/checksums.txt"
 
-  want="$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")"
+  want="$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")"
   if command -v sha256sum >/dev/null 2>&1; then
     got="$(sha256sum "$tmp/codable" | awk '{ print $1 }')"
   elif command -v shasum >/dev/null 2>&1; then

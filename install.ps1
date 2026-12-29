@@ -37,7 +37,7 @@
         $want = $null
         foreach ($line in Get-Content $sums) {
             $parts = $line -split '\s+'
-            if ($parts[1] -eq $file) { $want = $parts[0] }
+            if ($parts[1] -and $parts[1].TrimStart('*') -eq $file) { $want = $parts[0] }
         }
         $got = (Get-FileHash -Algorithm SHA256 $exe).Hash
         if (-not $want -or $want -ne $got) { throw "Empreinte incorrecte, rien n'est installe." }
