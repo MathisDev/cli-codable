@@ -1,0 +1,79 @@
+# Tests à chaque push ; sur un tag v<version>, publie la Release.
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  # Les scripts d'installation, sur chaque système, avec les fichiers de ce commit.
+  install:
+    needs: test
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CODABLE_DOWNLOAD_URL: http://127.0.0.1:8099
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        run: sh scripts/build.sh 0.0.0-test
+      - if: runner.os != 'Windows'
+        run: |
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory dist & sleep 3
+          sh dist/install.sh
+          "$HOME/.local/bin/codable" version
+          for f in dist/codable_*; do echo x >> "$f"; done
+          if sh dist/install.sh; then echo "fichier modifié accepté"; exit 1; fi
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Start-Process python -ArgumentList '-m','http.server','8099','--bind','127.0.0.1','--directory','dist'
+          Start-Sleep 5
+          Get-Content -Raw dist/install.ps1 | Invoke-Expression
+          & "$env:LOCALAPPDATA\codable\codable.exe" version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist/codable_windows_* | ForEach-Object { Add-Content $_ 'x' }
+          $refused = $false
+          try { Get-Content -Raw dist/install.ps1 | Invoke-Expression } catch { $refused = $true }
+          if (-not $refused) { Write-Host 'fichier modifie accepte'; exit 1 }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: sh scripts/build.sh "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY"
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
